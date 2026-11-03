@@ -9,11 +9,37 @@ on:
 jobs:
   keepalive:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
+      actions: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: gautamkrishnar/keepalive-workflow@v2
-        with:
-          time_elapsed: 45
-          commit_message: "[GitHub Action] Automated keepalive to prevent workflow suspension"
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Keep Scheduled Workflows Active
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TIME_ELAPSED_DAYS: "45"
+        run: |
+          set -euo pipefail
+
+          echo "[-] Ensuring all repository workflows remain enabled via GitHub API..."
+          for wf_id in $(gh api "/repos/${GITHUB_REPOSITORY}/actions/workflows" --jq '.workflows[].id'); do
+            gh api --method PUT "/repos/${GITHUB_REPOSITORY}/actions/workflows/${wf_id}/enable" || true
+          done
+
+          last_commit_ts=$(git log -1 --format=%ct)
+          now_ts=$(date +%s)
+          days_since=$(( (now_ts - last_commit_ts) / 86400 ))
+          echo "[-] Days since last commit: ${days_since} (threshold: ${TIME_ELAPSED_DAYS})"
+
+          if [ "${days_since}" -ge "${TIME_ELAPSED_DAYS}" ]; then
+            echo "[-] Threshold reached; pushing keepalive commit..."
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "[GitHub Action] Automated keepalive to prevent workflow suspension"
+            git push
+          else
+            echo "[-] Recent repository activity detected; no dummy commit needed."
+          fi

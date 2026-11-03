@@ -22,8 +22,10 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: self-hosted
+    timeout-minutes: 30
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      PYTHONUNBUFFERED: "1"
 
     steps:
       - name: Checkout Repository
@@ -41,9 +43,15 @@ jobs:
           FAA_CLIENT_ID: ${{ secrets.FAA_CLIENT_ID }}
           FAA_CLIENT_SECRET: ${{ secrets.FAA_CLIENT_SECRET }}
         run: |
-          # Ensure script fails on error
           set -e
-          uv run --with-requirements requirements.txt scripts/update_database.py
+          for attempt in 1 2 3; do
+            if uv run --with-requirements requirements.txt scripts/update_database.py; then
+              exit 0
+            fi
+            echo "[!] Run attempt ${attempt}/3 failed. Waiting 30s before retrying..."
+            sleep 30
+          done
+          exit 1
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
@@ -61,6 +69,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: build-and-deploy
     steps:
       - name: Deploy to GitHub Pages
